@@ -24,6 +24,13 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
       return res.status(401).json({ success: false, message: 'User account is invalid or deactivated.' });
     }
 
+    if ((decoded.tokenVersion ?? 0) !== user.tokenVersion) {
+      return res.status(401).json({
+        success: false,
+        message: 'Logged out because this account was signed in on another device.'
+      });
+    }
+
     req.user = decoded;
     next();
   } catch (error) {

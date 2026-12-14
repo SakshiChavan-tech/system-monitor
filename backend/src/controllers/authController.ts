@@ -32,15 +32,21 @@ export async function login(req: Request, res: Response) {
       return res.status(401).json({ success: false, message: `Incorrect password for '${cleanEmail}'. Please enter the exact password created in Super Admin.` });
     }
 
-    // Update status to ONLINE and record lastActiveAt
+    // Update status to ONLINE, record lastActiveAt, and enforce 1 active device for employees
     const now = new Date();
-    await prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id: user.id },
       data: {
         status: 'ONLINE',
-        lastActiveAt: now
-      }
+        lastActiveAt: now,
+        ...(user.role === 'EMPLOYEE' ? { tokenVersion: { increment: 1 } } : {})
+      },
+      select: { tokenVersion: true }
     });
+
+    if (user.role === 'EMPLOYEE') {
+      socketService.disconnectUserSockets(user.id);
+    }
 
     // Handle Attendance Clock-In for today
     // Standby mode: attendance clock-in is only triggered when employee explicitly starts work
@@ -64,7 +70,8 @@ export async function login(req: Request, res: Response) {
       userId: user.id,
       email: user.email,
       role: user.role,
-      name: user.name
+      name: user.name,
+      tokenVersion: updatedUser.tokenVersion
     });
 
     socketService.broadcastUserPresence(user.id, 'STANDBY', {

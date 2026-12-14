@@ -7,10 +7,29 @@ export class SyncService {
   private serverUrl: string;
   private token: string | null = null;
   private offlineQueue: OfflineQueue;
+  private onUnauthorizedCallback: ((reason: string) => void) | null = null;
 
   constructor(serverUrl: string, offlineQueue: OfflineQueue) {
     this.serverUrl = serverUrl.replace(/\/$/, '');
     this.offlineQueue = offlineQueue;
+  }
+
+  public setOnUnauthorized(cb: (reason: string) => void) {
+    this.onUnauthorizedCallback = cb;
+  }
+
+  private checkUnauthorized(err: any): boolean {
+    const status = err?.response?.status;
+    if (status === 401 && this.token) {
+      const msg =
+        err?.response?.data?.message ||
+        'Logged out because this account was signed in on another device.';
+      if (this.onUnauthorizedCallback) {
+        this.onUnauthorizedCallback(msg);
+      }
+      return true;
+    }
+    return false;
   }
 
   public setToken(token: string) {
@@ -58,6 +77,7 @@ export class SyncService {
       });
       return res.data.screenshots || [];
     } catch (e) {
+      this.checkUnauthorized(e);
       return [];
     }
   }
@@ -74,6 +94,7 @@ export class SyncService {
         domains: res.data.domains || []
       };
     } catch (e) {
+      this.checkUnauthorized(e);
       return { apps: [], domains: [] };
     }
   }
@@ -119,6 +140,9 @@ export class SyncService {
         minRequiredVersion: response.data.minRequiredVersion
       };
     } catch (error) {
+      if (this.checkUnauthorized(error)) {
+        return { success: false };
+      }
       console.warn('Network offline, enqueuing activities locally:', (error as any).message);
       for (const item of activities) {
         await this.offlineQueue.enqueueActivity(item).catch(() => {});
@@ -151,6 +175,9 @@ export class SyncService {
       console.log('✅ Screenshot uploaded successfully');
       return true;
     } catch (error) {
+      if (this.checkUnauthorized(error)) {
+        return false;
+      }
       console.warn('Screenshot upload failed, enqueuing to local queue:', (error as any).message);
       await this.offlineQueue.enqueueScreenshot(filePath, metadata).catch(() => {});
       return false;
@@ -188,6 +215,7 @@ export class SyncService {
           }
         }
       } catch (err) {
+        this.checkUnauthorized(err);
         break;
       }
     }
@@ -218,6 +246,7 @@ export class SyncService {
             fs.unlinkSync(screen.imagePath);
           } catch (e) {}
         } catch (err) {
+          this.checkUnauthorized(err);
           break;
         }
       } else {
@@ -235,6 +264,7 @@ export class SyncService {
       });
       return res.data;
     } catch (e) {
+      this.checkUnauthorized(e);
       return null;
     }
   }
@@ -248,6 +278,7 @@ export class SyncService {
       });
       return res.data;
     } catch (e) {
+      this.checkUnauthorized(e);
       return null;
     }
   }
@@ -271,7 +302,9 @@ export class SyncService {
             : todayActive
         };
       }
-    } catch (e) {}
+    } catch (e) {
+      this.checkUnauthorized(e);
+    }
     return null;
   }
 }

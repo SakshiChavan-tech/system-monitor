@@ -1325,8 +1325,10 @@ function setRunningState(running, paused = false, pauseReason = '', pauseStarted
 }
 
 // Category selection
+let isSwitchingMode = false;
 catPills.forEach((pill) => {
   pill.addEventListener('click', async () => {
+    if (isSwitchingMode || isAddingTask) return;
     const targetCat = pill.getAttribute('data-cat') || 'WORK';
 
     // If Take a Break is selected, show pause modal
@@ -1335,32 +1337,36 @@ catPills.forEach((pill) => {
       return;
     }
 
-    currentCategory = targetCat;
-    setActiveCategoryPill(targetCat, false);
+    isSwitchingMode = true;
+    try {
+      currentCategory = targetCat;
+      setActiveCategoryPill(targetCat, false);
 
-    const taskVal = (taskInput && taskInput.value ? taskInput.value : '').trim();
-    let effectiveTask = taskVal;
-    if (targetCat === 'COMMUNICATION' && (!effectiveTask || effectiveTask === 'General Work')) {
-      effectiveTask = 'Team / Client Meeting';
-      if (taskInput) taskInput.value = effectiveTask;
-      if (displayTaskTitle) displayTaskTitle.textContent = effectiveTask;
-    } else if (!effectiveTask) {
-      effectiveTask = 'General Work';
-    }
-
-    if (ipcRenderer) {
-      if (!isRunning) {
-        // Not tracking yet: Start tracking with this category!
-        await ipcRenderer.invoke('start-task', { taskName: effectiveTask, category: targetCat });
-        setRunningState(true, false);
-      } else if (isPaused) {
-        // Was on break: Resume tracking with this category!
-        await ipcRenderer.invoke('set-task-category', { category: targetCat, taskName: effectiveTask });
-        setRunningState(true, false);
-      } else {
-        // Already running: Switch category dynamically
-        await ipcRenderer.invoke('set-task-category', { category: targetCat, taskName: effectiveTask });
+      const typedVal = (taskInput && taskInput.value ? taskInput.value : '').trim();
+      let effectiveTask = typedVal || currentTaskName || 'General Work';
+      if (targetCat === 'COMMUNICATION' && !typedVal && (!currentTaskName || currentTaskName === 'General Work')) {
+        effectiveTask = 'Team / Client Meeting';
       }
+
+      currentTaskName = effectiveTask;
+      if (displayTaskTitle) displayTaskTitle.textContent = effectiveTask;
+      if (taskInput) {
+        if (typedVal) taskInput.value = '';
+        taskInput.placeholder = `Currently tracking: "${effectiveTask}" — Type next task anytime`;
+      }
+
+      if (ipcRenderer) {
+        if (!isRunning) {
+          // Not tracking yet: Start tracking with this category!
+          await ipcRenderer.invoke('start-task', { taskName: effectiveTask, category: targetCat });
+        } else {
+          // Was on break or switching category dynamically (keep current task unless user typed one)
+          await ipcRenderer.invoke('set-task-category', { category: targetCat, taskName: effectiveTask });
+        }
+        setRunningState(true, false);
+      }
+    } finally {
+      isSwitchingMode = false;
     }
   });
 });
@@ -1455,20 +1461,30 @@ if (btnStop) {
   });
 }
 
+let isPausingBreak = false;
+
 // Confirm Pause Modal
 if (btnConfirmPause) {
   btnConfirmPause.addEventListener('click', async () => {
-    const selected = document.querySelector('input[name="breakReason"]:checked');
-    const reason = selected ? selected.value : 'Lunch Break';
-    const comment = pauseCommentInput ? pauseCommentInput.value.trim() : '';
+    if (isPausingBreak) return;
+    isPausingBreak = true;
+    btnConfirmPause.disabled = true;
+    try {
+      const selected = document.querySelector('input[name="breakReason"]:checked');
+      const reason = selected ? selected.value : 'Lunch Break';
+      const comment = pauseCommentInput ? pauseCommentInput.value.trim() : '';
 
-    if (ipcRenderer) {
-      await ipcRenderer.invoke('stop-task', { reason, comment });
+      if (ipcRenderer) {
+        await ipcRenderer.invoke('stop-task', { reason, comment });
+      }
+      setActiveCategoryPill('IDLE', true);
+      setRunningState(false, true, reason, Date.now());
+      if (pauseModal) pauseModal.classList.add('hidden');
+      await loadFrontBreakdown();
+    } finally {
+      btnConfirmPause.disabled = false;
+      isPausingBreak = false;
     }
-    setRunningState(false, true, reason);
-    setActiveCategoryPill('IDLE', true);
-    if (pauseModal) pauseModal.classList.add('hidden');
-    await loadFrontBreakdown();
   });
 }
 
@@ -1478,6 +1494,7 @@ if (btnCancelPause) btnCancelPause.addEventListener('click', () => pauseModal &&
 // Quick Task Suggestions Click Handlers
 document.querySelectorAll('.quick-task-btn').forEach((btn) => {
   btn.addEventListener('click', async () => {
+    if (isAddingTask || isSwitchingMode) return;
     const taskName = btn.getAttribute('data-task');
     if (taskName) {
       if (taskInput) taskInput.value = taskName;
@@ -1490,13 +1507,21 @@ document.querySelectorAll('.quick-task-btn').forEach((btn) => {
 // Quick 1-Click Fast Break Handlers
 document.querySelectorAll('.quick-break-btn').forEach((btn) => {
   btn.addEventListener('click', async () => {
-    const reason = btn.getAttribute('data-reason') || 'Break';
-    if (ipcRenderer) {
-      await ipcRenderer.invoke('stop-task', { reason, comment: '1-Click Fast Break' });
+    if (isPausingBreak) return;
+    isPausingBreak = true;
+    btn.disabled = true;
+    try {
+      const reason = btn.getAttribute('data-reason') || 'Break';
+      if (ipcRenderer) {
+        await ipcRenderer.invoke('stop-task', { reason, comment: '1-Click Fast Break' });
+      }
+      setActiveCategoryPill('IDLE', true);
+      setRunningState(false, true, reason, Date.now());
+      await loadFrontBreakdown();
+    } finally {
+      btn.disabled = false;
+      isPausingBreak = false;
     }
-    setRunningState(false, true, reason);
-    setActiveCategoryPill('IDLE', true);
-    await loadFrontBreakdown();
   });
 });
 
@@ -1721,8 +1746,8 @@ function showDashboardView(state) {
   }
 
   loadFrontBreakdown();
-  setRunningState(state.isTracking, state.isPaused, state.pauseReason, state.pauseStartedAt || 0);
   setActiveCategoryPill(state.taskCategory, state.isPaused);
+  setRunningState(state.isTracking, state.isPaused, state.pauseReason, state.pauseStartedAt || 0);
 }
 
 // Refresh front breakdown every 30 seconds
@@ -1732,12 +1757,27 @@ let wasSystemIdle = false;
 
 // Listen for state changes from Main Process
 if (ipcRenderer) {
+  ipcRenderer.on('agent-session-revoked', (event, payload) => {
+    stopDigitalTimer();
+    stopBreakTimer();
+    isRunning = false;
+    isPaused = false;
+    sessionSeconds = 0;
+    currentTaskName = 'General Work';
+    if (passwordInput) passwordInput.value = '';
+    showLoginView();
+    if (successBox) successBox.classList.add('hidden');
+    if (errorBox) {
+      errorBox.textContent = '🔒 ' + (payload && payload.message ? payload.message : 'Signed out because your account was logged in on another device.');
+      errorBox.classList.remove('hidden');
+    }
+  });
+
   ipcRenderer.on('agent-state-changed', (event, state) => {
     if (state.user) {
       const prevIdle = isSystemIdle;
       isSystemIdle = !!state.isIdle;
       showDashboardView(state);
-      setActiveCategoryPill(state.taskCategory, state.isPaused);
 
       if (todayActiveTime && state.activeHoursFormatted) {
         todayActiveTime.textContent = state.activeHoursFormatted;
@@ -1746,7 +1786,12 @@ if (ipcRenderer) {
         todayBreakTime.textContent = state.idleHoursFormatted;
       }
       if (typeof state.totalActiveSeconds === 'number') {
-        sessionSeconds = state.totalActiveSeconds;
+        const serverSec = state.totalActiveSeconds;
+        const diff = serverSec - sessionSeconds;
+        // Avoid pulling live 1s stopwatch backwards to a slightly older 30s DB sync snapshot during active mode switches
+        if (sessionSeconds === 0 || !state.isTracking || state.isPaused || diff >= 0 || diff < -35) {
+          sessionSeconds = serverSec;
+        }
         if (!state.isPaused) {
           if (todayTimer) todayTimer.textContent = formatTimerDisplay(sessionSeconds);
         }
