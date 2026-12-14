@@ -46,6 +46,7 @@ class AgentApplication {
   private isApplyingUpdate = false;
   private isQuitting = false;
   private logoutCompletedOnQuit = false;
+  private isAutoSleepPaused = false;
   private pendingUpdateApplyTimer: NodeJS.Timeout | null = null;
   private updateSnoozedUntil = 0;
   private pendingAutoResume: {
@@ -61,6 +62,7 @@ class AgentApplication {
   constructor() {
     this.offlineQueue = new OfflineQueue();
     this.syncService = new SyncService(this.serverUrl, this.offlineQueue);
+    this.syncService.setOnUnauthorized((reason) => this.handleUnauthorizedSession(reason));
     this.screenshotEngine = new ScreenshotEngine();
     this.tracker = new NativeTrackerSupervisor(this.idleThresholdMinutes);
     this.autoUpdater = new AutoUpdateManager(
@@ -230,29 +232,31 @@ class AgentApplication {
 
     powerMonitor.on('suspend', async () => {
       console.log('💤 Laptop entered sleep mode / screen turned off.');
-      if (this.isTracking) {
+      // Preserve explicit manual breaks (Lunch Break, Tea/Coffee, etc.) across lid close / sleep
+      if (this.isTracking && !this.isPaused) {
         this.sleepStartTime = Date.now();
-        this.pauseTracking('Sleep Break', 'System entered sleep / lid closed');
+        this.pauseTracking('Sleep Break', 'System entered sleep / lid closed', true);
         this.sendPauseBeacon('Sleep Break');
       }
     });
 
     powerMonitor.on('lock-screen', async () => {
       console.log('🔒 Screen locked / display off.');
-      if (this.isTracking && !this.sleepStartTime) {
+      // Preserve explicit manual breaks across screen lock so unlocking never auto-resumes a manual break
+      if (this.isTracking && !this.isPaused && !this.sleepStartTime) {
         this.sleepStartTime = Date.now();
-        this.pauseTracking('Screen Lock Break', 'Screen locked or display slept');
+        this.pauseTracking('Screen Lock Break', 'Screen locked or display slept', true);
         this.sendPauseBeacon('Screen Lock Break');
       }
     });
 
     powerMonitor.on('resume', async () => {
-      console.log('⏰ System woke up from sleep -> Resuming tracking.');
+      console.log('⏰ System woke up from sleep -> Checking break state.');
       await this.handleWakeOrUnlock('Laptop Sleep Break');
     });
 
     powerMonitor.on('unlock-screen', async () => {
-      console.log('🔓 Screen unlocked -> Resuming tracking.');
+      console.log('🔓 Screen unlocked -> Checking break state.');
       await this.handleWakeOrUnlock('Screen Lock Break');
     });
   }
@@ -267,7 +271,14 @@ class AgentApplication {
     this.sleepStartTime = 0;
     this.lastTickTimestamp = Date.now();
 
-    if (sleepStart > 0) {
+    // Never auto-resume or overwrite an explicit manual break (Lunch Break, Tea / Coffee, etc.)
+    if (this.isPaused && !this.isAutoSleepPaused) {
+      console.log(`☕ Keeping manual break active (${this.pauseReason || 'Break'}) on wake/unlock.`);
+      this.notifyUIState();
+      return;
+    }
+
+    if (sleepStart > 0 && this.isAutoSleepPaused) {
       const durationSeconds = Math.round((Date.now() - sleepStart) / 1000);
       if (durationSeconds >= 60) {
         this.lastSleepBreakRecordedAt = Date.now();
@@ -276,11 +287,7 @@ class AgentApplication {
       }
     }
 
-    // Only auto-resume if paused by sleep/lock (keep explicit manual Lunch/Tea break paused if user clicked it before locking)
-    const isAutoSleepPause =
-      this.pauseReason.includes('Sleep') ||
-      this.pauseReason.includes('Screen Lock');
-    if (this.isPaused && isAutoSleepPause) {
+    if (this.isPaused && this.isAutoSleepPaused) {
       this.resumeTracking();
     }
     await this.refreshTodayAttendance();
@@ -504,11 +511,12 @@ class AgentApplication {
   private totalIdleSeconds = 0;
   private weeklyPriorActiveSeconds = 0;
 
-  public pauseTracking(reason: string, comment?: string) {
+  public pauseTracking(reason: string, comment?: string, fromAutoSleep: boolean = false) {
     const nextReason = reason || 'Break';
     if (!this.isPaused || this.pauseReason !== nextReason || !this.pauseStartedAt) {
       this.pauseStartedAt = Date.now();
     }
+    this.isAutoSleepPaused = fromAutoSleep;
     this.isPaused = true;
     this.pauseReason = nextReason;
     this.pauseComment = comment || '';
@@ -605,7 +613,35 @@ class AgentApplication {
     return started;
   }
 
+  private handleUnauthorizedSession(reason: string) {
+    if (!this.currentUser && !(this.syncService as any).token) return;
+    console.warn('🔒 Session invalidated:', reason);
+
+    this.isTracking = false;
+    this.isPaused = false;
+    this.isAutoSleepPaused = false;
+    this.pauseReason = '';
+    this.pauseComment = '';
+    this.pauseStartedAt = 0;
+
+    if (this.activeWindowTimer) clearInterval(this.activeWindowTimer);
+    if (this.screenshotTimer) clearInterval(this.screenshotTimer);
+    this.activeWindowTimer = null;
+    this.screenshotTimer = null;
+
+    this.currentUser = null;
+    this.syncService.setToken('');
+    this.saveConfig();
+    this.updateTrayMenu();
+    this.showAndFocusWindow();
+
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      this.mainWindow.webContents.send('agent-session-revoked', { message: reason });
+    }
+  }
+
   public resumeTracking(notifyServer: boolean = true) {
+    this.isAutoSleepPaused = false;
     this.isPaused = false;
     this.pauseReason = '';
     this.pauseComment = '';
@@ -633,7 +669,14 @@ class AgentApplication {
         this.currentTask
       );
       if (res?.success) {
-        if (typeof res.totalActiveSeconds === 'number') this.totalActiveSeconds = res.totalActiveSeconds;
+        if (
+          typeof res.totalActiveSeconds === 'number' &&
+          (!this.isTracking ||
+            res.totalActiveSeconds > this.totalActiveSeconds ||
+            this.totalActiveSeconds - res.totalActiveSeconds > 35)
+        ) {
+          this.totalActiveSeconds = res.totalActiveSeconds;
+        }
         if (typeof res.combinedBreakSeconds === 'number') {
           this.totalIdleSeconds = res.combinedBreakSeconds;
         } else if (typeof res.totalIdleSeconds === 'number') {
@@ -753,7 +796,7 @@ class AgentApplication {
         activeHoursFormatted: this.formatSeconds(this.totalActiveSeconds),
         idleHoursFormatted: this.formatSeconds(this.totalIdleSeconds),
         weeklyHoursFormatted: this.formatSeconds(weeklyTotalSeconds),
-        appVersion: app ? app.getVersion() : '1.0.10',
+        appVersion: app ? app.getVersion() : '1.0.11',
         userSettings: this.userSettings
       });
     }
@@ -832,7 +875,7 @@ class AgentApplication {
         activeHoursFormatted: this.formatSeconds(this.totalActiveSeconds),
         idleHoursFormatted: this.formatSeconds(this.totalIdleSeconds),
         weeklyHoursFormatted: this.formatSeconds(weeklyTotalSeconds),
-        appVersion: app ? app.getVersion() : '1.0.10',
+        appVersion: app ? app.getVersion() : '1.0.11',
         userSettings: this.userSettings,
         teamSettings: {
           screenshotsPerHour: Math.round(60 / this.screenshotIntervalMinutes),
@@ -880,20 +923,20 @@ class AgentApplication {
 
     ipcMain.handle('set-task-category', async (event, { category, taskName }) => {
       this.taskCategory = category || 'WORK';
-      if (taskName) {
+      if (typeof taskName === 'string' && taskName.trim()) {
         this.currentTask = taskName.trim();
       }
       if (this.isPaused && (category === 'WORK' || category === 'COMMUNICATION')) {
         this.resumeTracking();
-      }
-      this.updateTrayMenu();
-      this.notifyUIState();
-
-      if (this.isTracking && !this.isPaused) {
-        try {
-          await this.sendResumeBeacon();
-        } catch (err) {
-          console.warn('Immediate status ping on set-task-category error:', err);
+      } else {
+        this.updateTrayMenu();
+        this.notifyUIState();
+        if (this.isTracking && !this.isPaused) {
+          try {
+            await this.sendResumeBeacon();
+          } catch (err) {
+            console.warn('Immediate status ping on set-task-category error:', err);
+          }
         }
       }
       return { success: true, category: this.taskCategory, isPaused: this.isPaused };
@@ -1039,13 +1082,8 @@ class AgentApplication {
     // AUTO-RESUME IF ACTIVE USER INPUT DETECTED:
     // Only auto-resume if tracking was paused automatically by Screen Lock or Laptop Sleep!
     // Never auto-resume manual breaks (Lunch, Coffee, Offline meeting, etc.)!
-    const isAutoSleepPause =
-      this.pauseReason.includes('Screen Lock') ||
-      this.pauseReason.includes('Sleep') ||
-      this.pauseReason.includes('Auto Away');
-
-    if ((sample.clicks > 0 || sample.keys > 0) && this.isPaused && isAutoSleepPause) {
-      console.log('🟢 Active user input detected after screen unlock -> Auto-resuming tracking!');
+    if ((sample.clicks > 0 || sample.keys > 0) && this.isPaused && this.isAutoSleepPaused) {
+      console.log('🟢 Active user input detected after sleep/lock -> Auto-resuming tracking!');
       this.resumeTracking();
     }
 

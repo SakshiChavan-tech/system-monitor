@@ -37,6 +37,15 @@ class SocketService {
           return next(new Error('Authentication token missing'));
         }
         const decoded = verifyToken(token);
+        const user = await prisma.user.findUnique({
+          where: { id: decoded.userId },
+          select: { id: true, isActive: true, tokenVersion: true }
+        });
+
+        if (!user || !user.isActive || (decoded.tokenVersion ?? 0) !== user.tokenVersion) {
+          return next(new Error('Session invalidated by another login'));
+        }
+
         (socket as any).user = decoded;
         next();
       } catch (err) {
@@ -130,6 +139,20 @@ class SocketService {
   public emitToUser(userId: string, event: string, data: any) {
     if (!this.io) return;
     this.io.to(`room:user:${userId}`).emit(event, data);
+  }
+
+  public disconnectUserSockets(userId: string) {
+    if (!this.io) return;
+    const socketIds = this.userSockets.get(userId);
+    if (!socketIds || socketIds.size === 0) return;
+
+    for (const socketId of Array.from(socketIds)) {
+      const clientSocket = this.io.sockets.sockets.get(socketId);
+      if (clientSocket) {
+        clientSocket.disconnect(true);
+      }
+    }
+    this.userSockets.delete(userId);
   }
 }
 
