@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, API_BASE_URL } from '../services/api';
 import { TimesheetRecord } from '../types';
 import { formatHoursToTime, getTodayLocalDateString } from '../utils/format';
 import { downloadAuthenticatedFile } from '../utils/download';
@@ -35,7 +35,8 @@ export const Timesheets: React.FC = () => {
     return () => clearInterval(interval);
   }, [selectedDate]);
 
-  const toggleRowScreenshots = async (userId: string) => {
+  const toggleRowScreenshots = async (userId?: string) => {
+    if (!userId) return;
     if (expandedEmployeeId === userId) {
       setExpandedEmployeeId(null);
       setEmployeeScreenshots([]);
@@ -154,7 +155,8 @@ export const Timesheets: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((t) => {
-                  const isExpanded = expandedEmployeeId === (t as any).userId;
+                  const rowUserId = (t as any).userId;
+                  const isExpanded = Boolean(rowUserId) && expandedEmployeeId === rowUserId;
                   return (
                     <React.Fragment key={t.id}>
                       <tr className={`hover:bg-slate-50 transition-colors ${isExpanded ? 'bg-sky-50/40' : ''}`}>
@@ -256,7 +258,7 @@ export const Timesheets: React.FC = () => {
                                   {employeeScreenshots.map((s) => (
                                     <div key={s.id} className="group relative bg-slate-900 rounded-lg overflow-hidden border border-slate-200">
                                       <img
-                                        src={s.filePath}
+                                        src={s.filePath?.startsWith('http') ? s.filePath : `${API_BASE_URL}${s.filePath}`}
                                         alt={s.appName || 'Screenshot'}
                                         className="w-full h-24 object-cover group-hover:scale-105 transition-transform"
                                       />

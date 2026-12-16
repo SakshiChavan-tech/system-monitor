@@ -30,7 +30,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [token]);
 
   const login = async (email: string, password: string): Promise<User> => {
-    const response = await api.post('/auth/login', { email, password });
+    const response = await api.post('/auth/login', { email, password, clientType: 'WEB' });
     const { token: newToken, user: userData } = response.data;
 
     localStorage.setItem('improx_token', newToken);

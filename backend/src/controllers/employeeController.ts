@@ -354,6 +354,9 @@ export async function addMyOfflineTime(req: AuthenticatedRequest, res: Response)
 
     const start = new Date(startTime);
     const end = new Date(endTime);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) {
+      return res.status(400).json({ success: false, message: 'End time must be after start time.' });
+    }
     const durationMinutes = Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000));
     const durationSeconds = durationMinutes * 60;
 
@@ -370,18 +373,25 @@ export async function addMyOfflineTime(req: AuthenticatedRequest, res: Response)
       }
     });
 
-    // Update attendance
+    // Update attendance, expanding clockIn/clockOut bounds so sanitization preserves added offline time
     const existingAtt = await prisma.attendance.findUnique({
       where: { userId_date: { userId, date } }
     });
 
     if (existingAtt) {
+      const updatedBounds: any = {
+        totalActiveSeconds: { increment: durationSeconds },
+        totalWorkSeconds: { increment: durationSeconds }
+      };
+      if (!existingAtt.clockInAt || start < existingAtt.clockInAt) {
+        updatedBounds.clockInAt = start;
+      }
+      if (existingAtt.clockOutAt && end > existingAtt.clockOutAt) {
+        updatedBounds.clockOutAt = end;
+      }
       await prisma.attendance.update({
         where: { id: existingAtt.id },
-        data: {
-          totalActiveSeconds: { increment: durationSeconds },
-          totalWorkSeconds: { increment: durationSeconds }
-        }
+        data: updatedBounds
       });
     } else {
       await prisma.attendance.create({
@@ -546,6 +556,7 @@ export async function getMyDetailedReports(req: AuthenticatedRequest, res: Respo
         date: block.dateStr,
         employeeName: block.userName,
         project: 'No project',
+        note: block.taskName || 'Active Work',
         from: block.startTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }),
         to: block.lastTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }),
         startTime: block.startTime.toISOString(),
@@ -595,9 +606,9 @@ export async function getMyDetailedReports(req: AuthenticatedRequest, res: Respo
         date: off.date,
         employeeName: off.user.name,
         project: 'No project',
-        note: `${off.reason} [offline]`,
-        from: off.startTime,
-        to: off.endTime,
+        note: `${off.reason || off.taskName || 'Offline Work'} [offline]`,
+        from: new Date(off.startTime).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }),
+        to: new Date(off.endTime).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }),
         durationMinutes: off.durationMinutes,
         activityPercent: 100
       });

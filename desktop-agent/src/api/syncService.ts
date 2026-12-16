@@ -8,6 +8,7 @@ export class SyncService {
   private token: string | null = null;
   private offlineQueue: OfflineQueue;
   private onUnauthorizedCallback: ((reason: string) => void) | null = null;
+  private flushPromise: Promise<{ totalActiveSeconds?: number; totalIdleSeconds?: number } | void> | null = null;
 
   constructor(serverUrl: string, offlineQueue: OfflineQueue) {
     this.serverUrl = serverUrl.replace(/\/$/, '');
@@ -20,10 +21,10 @@ export class SyncService {
 
   private checkUnauthorized(err: any): boolean {
     const status = err?.response?.status;
-    if (status === 401 && this.token) {
+    if ((status === 401 || status === 403) && this.token) {
       const msg =
         err?.response?.data?.message ||
-        'Logged out because this account was signed in on another device.';
+        'Logged out because this account was signed in on another device or session expired.';
       if (this.onUnauthorizedCallback) {
         this.onUnauthorizedCallback(msg);
       }
@@ -185,6 +186,16 @@ export class SyncService {
   }
 
   public async flushOfflineQueue(): Promise<{ totalActiveSeconds?: number; totalIdleSeconds?: number } | void> {
+    if (!this.token) return;
+    if (this.flushPromise) return this.flushPromise;
+
+    this.flushPromise = this.performFlushOfflineQueue().finally(() => {
+      this.flushPromise = null;
+    });
+    return this.flushPromise;
+  }
+
+  private async performFlushOfflineQueue(): Promise<{ totalActiveSeconds?: number; totalIdleSeconds?: number } | void> {
     if (!this.token) return;
 
     let latestActive: number | undefined;

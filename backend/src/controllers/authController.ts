@@ -8,7 +8,8 @@ import { getCompanyTodayString, getShiftDateString } from '../utils/timeZone';
 
 export async function login(req: Request, res: Response) {
   try {
-    const { email, password } = req.body;
+    const { email, password, clientType } = req.body;
+    const isWebClient = clientType === 'WEB';
 
     if (!email || !password) {
       return res.status(400).json({ success: false, message: 'Email and password are required.' });
@@ -32,19 +33,19 @@ export async function login(req: Request, res: Response) {
       return res.status(401).json({ success: false, message: `Incorrect password for '${cleanEmail}'. Please enter the exact password created in Super Admin.` });
     }
 
-    // Update status to ONLINE, record lastActiveAt, and enforce 1 active device for employees
-    const now = new Date();
+    // Clear stale lastActiveAt on login so standby before START WORK doesn't inject break gaps.
+    // Enforce single-device login for desktop agent sessions without kicking Employee Web Portal sessions.
+    const enforceSingleDevice = user.role === 'EMPLOYEE' && !isWebClient;
     const updatedUser = await prisma.user.update({
       where: { id: user.id },
       data: {
-        status: 'ONLINE',
-        lastActiveAt: now,
-        ...(user.role === 'EMPLOYEE' ? { tokenVersion: { increment: 1 } } : {})
+        ...(isWebClient ? {} : { status: 'ONLINE', lastActiveAt: null }),
+        ...(enforceSingleDevice ? { tokenVersion: { increment: 1 } } : {})
       },
       select: { tokenVersion: true }
     });
 
-    if (user.role === 'EMPLOYEE') {
+    if (enforceSingleDevice) {
       socketService.disconnectUserSockets(user.id);
     }
 
@@ -74,10 +75,12 @@ export async function login(req: Request, res: Response) {
       tokenVersion: updatedUser.tokenVersion
     });
 
-    socketService.broadcastUserPresence(user.id, 'STANDBY', {
-      name: user.name,
-      lastActiveAt: now
-    });
+    if (!isWebClient) {
+      socketService.broadcastUserPresence(user.id, 'STANDBY', {
+        name: user.name,
+        lastActiveAt: new Date()
+      });
+    }
 
     return res.status(200).json({
       success: true,

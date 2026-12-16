@@ -34,7 +34,7 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     req.user = decoded;
     next();
   } catch (error) {
-    return res.status(403).json({ success: false, message: 'Invalid or expired token.' });
+    return res.status(401).json({ success: false, message: 'Invalid or expired token. Please sign in again.' });
   }
 }
 

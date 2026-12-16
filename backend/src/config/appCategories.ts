@@ -112,24 +112,26 @@ export function resolveAppInfo(
     return { friendlyName: 'Away / Idle Break', category: 'IDLE' as const };
   }
 
-  if (customCategory && ['WORK', 'BROWSING', 'COMMUNICATION', 'ENTERTAINMENT', 'IDLE', 'OTHER'].includes(customCategory.toUpperCase())) {
-    const cleanProcess = (rawProcessName || '').toLowerCase().trim();
-    const matched = APP_MAPPING[cleanProcess];
-    const friendlyName = matched ? matched.friendlyName : (rawProcessName || 'Active Task');
-    return { friendlyName, category: customCategory.toUpperCase() as any };
-  }
-
   const cleanProcess = (rawProcessName || '').toLowerCase().trim();
   const matched = APP_MAPPING[cleanProcess];
+  const cleanDomain = domain ? domain.toLowerCase().trim() : '';
+  const domainCategory = cleanDomain ? DOMAIN_CATEGORIES[cleanDomain] : undefined;
+
+  if (customCategory && ['WORK', 'BROWSING', 'COMMUNICATION', 'ENTERTAINMENT', 'IDLE', 'OTHER'].includes(customCategory.toUpperCase())) {
+    const normalizedCustom = customCategory.toUpperCase() as any;
+    const friendlyName = matched ? matched.friendlyName : (rawProcessName || 'Active Task');
+    // Still flag explicit entertainment apps/domains (e.g. YouTube, Netflix, Spotify) even while on Active Work mode
+    if (normalizedCustom === 'WORK' && (domainCategory === 'ENTERTAINMENT' || matched?.category === 'ENTERTAINMENT')) {
+      return { friendlyName, category: 'ENTERTAINMENT' as const };
+    }
+    return { friendlyName, category: normalizedCustom };
+  }
 
   let friendlyName = matched ? matched.friendlyName : (rawProcessName || 'Unknown Application');
   let category = matched ? matched.category : ('OTHER' as const);
 
-  if (domain) {
-    const cleanDomain = domain.toLowerCase().trim();
-    if (DOMAIN_CATEGORIES[cleanDomain]) {
-      category = DOMAIN_CATEGORIES[cleanDomain];
-    }
+  if (domainCategory) {
+    category = domainCategory;
   }
 
   return { friendlyName, category };

@@ -77,14 +77,6 @@ class SocketService {
           sockets.delete(socket.id);
           if (sockets.size === 0) {
             this.userSockets.delete(userId);
-            if (user.role === 'EMPLOYEE') {
-              await prisma.user.update({
-                where: { id: userId },
-                data: { status: 'OFFLINE' }
-              }).catch(() => {});
-
-              this.broadcastUserPresence(userId, 'OFFLINE');
-            }
           }
         }
       });

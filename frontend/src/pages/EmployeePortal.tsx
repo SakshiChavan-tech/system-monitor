@@ -47,8 +47,8 @@ export const EmployeePortal: React.FC = () => {
         api.get('/employee/timeline', { params: { date: selectedDate } }),
         api.get('/employee/screenshots', { params: { date: selectedDate } }),
         api.get('/employee/analytics', { params: { date: selectedDate } }),
-        api.get('/employee/youtube', { params: { date: selectedDate } }),
-        api.get('/employee/reports/detailed', { params: { date: selectedDate } })
+        api.get('/employee/youtube-history', { params: { date: selectedDate } }).catch(() => ({ data: { videos: [] } })),
+        api.get('/employee/reports/detailed', { params: { date: selectedDate } }).catch(() => ({ data: { detailedRows: [], appsAndUrls: [] } }))
       ]);
 
       setProfile(profRes.data.user);

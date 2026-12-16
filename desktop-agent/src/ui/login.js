@@ -288,27 +288,38 @@ function renderDesktopTimeline(data, dateStr) {
     ? new Date(data.attendance.clockOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
     : (data.attendance?.clockInAt ? 'Active Now' : '—');
 
+  const getIntervalSecInHour = (inv, h) => {
+    const startMs = new Date(inv.startTime).getTime();
+    if (Number.isNaN(startMs)) return 0;
+    const rawEndMs = inv.endTime ? new Date(inv.endTime).getTime() : startMs + (inv.durationSeconds || 0) * 1000;
+    const endMs = Math.max(startMs, Number.isNaN(rawEndMs) ? startMs : rawEndMs);
+    if (endMs <= startMs) {
+      return new Date(startMs).getHours() === h ? (inv.durationSeconds || 0) : 0;
+    }
+    let sec = 0;
+    const cursor = new Date(startMs);
+    cursor.setMinutes(0, 0, 0);
+    while (cursor.getTime() < endMs) {
+      const bStart = cursor.getTime();
+      const bEnd = bStart + 3600000;
+      if (cursor.getHours() === h) {
+        const oStart = Math.max(startMs, bStart);
+        const oEnd = Math.min(endMs, bEnd);
+        if (oEnd > oStart) sec += Math.round((oEnd - oStart) / 1000);
+      }
+      cursor.setTime(bEnd);
+    }
+    return sec;
+  };
+
   // Compute 24 Hourly Activity
   const hourlyStats = Array.from({ length: 24 }).map((_, h) => {
     let activeSec = 0;
     let breakSec = 0;
 
     (data.intervals || []).forEach((inv) => {
-      const s = new Date(inv.startTime);
-      const e = inv.endTime ? new Date(inv.endTime) : s;
-      const sHour = s.getHours();
-      const eHour = e.getHours();
-
-      if (sHour <= h && eHour >= h) {
-        const hStart = new Date(s);
-        hStart.setHours(h, 0, 0, 0);
-        const hEnd = new Date(s);
-        hEnd.setHours(h, 59, 59, 999);
-
-        const overlapStart = Math.max(s.getTime(), hStart.getTime());
-        const overlapEnd = Math.min(e.getTime(), hEnd.getTime());
-        const durSec = Math.max(0, Math.round((overlapEnd - overlapStart) / 1000));
-
+      const durSec = getIntervalSecInHour(inv, h);
+      if (durSec > 0) {
         const isBreak = inv.isIdle || inv.category === 'IDLE' || inv.taskName === 'Break' || (inv.note && inv.note.includes('Break'));
         if (isBreak) {
           breakSec += durSec;
@@ -329,11 +340,7 @@ function renderDesktopTimeline(data, dateStr) {
 
   // Filter intervals if an hour is clicked
   const filteredIntervals = selectedTimelineHour !== null
-    ? (data.intervals || []).filter((inv) => {
-        const s = new Date(inv.startTime).getHours();
-        const e = inv.endTime ? new Date(inv.endTime).getHours() : s;
-        return s <= selectedTimelineHour && e >= selectedTimelineHour;
-      })
+    ? (data.intervals || []).filter((inv) => getIntervalSecInHour(inv, selectedTimelineHour) > 0)
     : (data.intervals || []);
 
   const baseUrl = (serverUrlInput && serverUrlInput.value ? serverUrlInput.value : 'https://monitor.improxtech.com').trim().replace(/\/$/, '');
@@ -958,7 +965,8 @@ async function loadDesktopLogs(dateStr, forceRefresh = false) {
 
     const attendance = timelineData?.attendance || {};
     const intervals = timelineData?.intervals || [];
-    const list = (reportsList && reportsList.length > 0) ? reportsList : intervals;
+    const reportsArr = Array.isArray(reportsList) ? reportsList : (reportsList?.detailedRows || []);
+    const list = reportsArr.length > 0 ? reportsArr : intervals;
 
     if ((!list || list.length === 0) && (!attendance || !attendance.clockInAt)) {
       container.innerHTML = '<div style="padding: 30px; color: #64748b; font-size: 13px; font-weight: 600; text-align: center;"><p>No timesheet or activity logs recorded for ' + dateStr + '.</p></div>';
