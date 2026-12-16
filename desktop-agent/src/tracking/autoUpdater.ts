@@ -368,11 +368,16 @@ export class AutoUpdateManager {
       const writer = fs.createWriteStream(partPath);
       response.data.pipe(writer);
 
-      await new Promise<void>((resolve, reject) => {
-        writer.on('finish', () => resolve());
-        writer.on('error', (err) => reject(err));
-        response.data.on('error', (err: any) => reject(err));
-      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          writer.on('finish', () => resolve());
+          writer.on('error', (err) => reject(err));
+          response.data.on('error', (err: any) => reject(err));
+        });
+      } catch (streamErr) {
+        try { writer.destroy(); } catch (e) {}
+        throw streamErr;
+      }
 
       this.emitStatus({
         status: 'verifying',

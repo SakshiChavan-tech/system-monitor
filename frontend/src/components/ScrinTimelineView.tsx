@@ -69,6 +69,40 @@ function isNightShiftSchedule(shift?: string): boolean {
   return false;
 }
 
+function getIntervalSecondsInHour(inv: TimelineInterval, targetHour: number): number {
+  if (!inv.startTime) return 0;
+  const startMs = new Date(inv.startTime).getTime();
+  if (Number.isNaN(startMs)) return 0;
+
+  const totalDurSec = typeof inv.durationSeconds === 'number' ? inv.durationSeconds : 0;
+  const rawEndMs = inv.endTime ? new Date(inv.endTime).getTime() : startMs + totalDurSec * 1000;
+  const endMs = Math.max(startMs, Number.isNaN(rawEndMs) ? startMs : rawEndMs);
+  const spanMs = endMs - startMs;
+
+  if (spanMs <= 0) {
+    return new Date(startMs).getHours() === targetHour ? totalDurSec : 0;
+  }
+
+  let overlapMs = 0;
+  const cursor = new Date(startMs);
+  cursor.setMinutes(0, 0, 0);
+
+  while (cursor.getTime() < endMs) {
+    const bucketStart = cursor.getTime();
+    const bucketEnd = bucketStart + 3600_000;
+    if (cursor.getHours() === targetHour) {
+      const oStart = Math.max(startMs, bucketStart);
+      const oEnd = Math.min(endMs, bucketEnd);
+      if (oEnd > oStart) overlapMs += oEnd - oStart;
+    }
+    cursor.setTime(bucketEnd);
+  }
+
+  if (overlapMs <= 0) return 0;
+  const effectiveTotalSec = totalDurSec > 0 ? totalDurSec : Math.round(spanMs / 1000);
+  return Math.max(1, Math.round((overlapMs / spanMs) * effectiveTotalSec));
+}
+
 export const ActivityTimelineView: React.FC<ActivityTimelineViewProps> = ({
   user,
   date,
@@ -98,15 +132,24 @@ export const ActivityTimelineView: React.FC<ActivityTimelineViewProps> = ({
     ? [...Array.from({ length: 12 }, (_, i) => i + 12), ...Array.from({ length: 12 }, (_, i) => i)]
     : Array.from({ length: 24 }, (_, i) => i);
 
-  // Group intervals by hour to populate top scrubber bar
+  // Group intervals by hour, splitting multi-hour sessions across every hour they span
   const hourlyActivity = hours.map((hour) => {
-    const intervalsInHour = intervals.filter((inv) => {
-      const invHour = new Date(inv.startTime).getHours();
-      return invHour === hour;
+    let activeSec = 0;
+    let breakSec = 0;
+    let count = 0;
+
+    intervals.forEach((inv) => {
+      const secInHour = getIntervalSecondsInHour(inv, hour);
+      if (secInHour > 0) {
+        count += 1;
+        if (inv.isIdle) {
+          breakSec += secInHour;
+        } else {
+          activeSec += secInHour;
+        }
+      }
     });
 
-    const activeSec = intervalsInHour.reduce((sum, inv) => sum + (inv.isIdle ? 0 : inv.durationSeconds), 0);
-    const breakSec = intervalsInHour.reduce((sum, inv) => sum + (inv.isIdle ? inv.durationSeconds : 0), 0);
     const hasWork = activeSec > 0;
     const hasBreak = breakSec > 0;
 
@@ -117,16 +160,15 @@ export const ActivityTimelineView: React.FC<ActivityTimelineViewProps> = ({
       breakSec,
       hasWork,
       hasBreak,
-      count: intervalsInHour.length
+      count
     };
   });
 
   const selectedHourStat = selectedHour !== null ? hourlyActivity.find((h) => h.hour === selectedHour) : undefined;
 
-  // Filter intervals based on selected hour and category
+  // Filter intervals overlapping the selected hour and category
   const filteredIntervals = intervals.filter((inv) => {
-    const invHour = new Date(inv.startTime).getHours();
-    const matchesHour = selectedHour === null || invHour === selectedHour;
+    const matchesHour = selectedHour === null || getIntervalSecondsInHour(inv, selectedHour) > 0;
     const matchesCategory = filterCategory === 'ALL' || inv.category === filterCategory;
     return matchesHour && matchesCategory;
   });
@@ -565,8 +607,11 @@ export const ActivityTimelineView: React.FC<ActivityTimelineViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             {['ALL', 'WORK', 'COMMUNICATION', 'BROWSING', 'IDLE'].map((cat) => {
               const catTotalSec = intervals
-                .filter((inv) => (cat === 'ALL' || inv.category === cat) && (selectedHour === null || new Date(inv.startTime).getHours() === selectedHour))
-                .reduce((sum, inv) => sum + (inv.durationSeconds || 0), 0);
+                .filter((inv) => cat === 'ALL' || inv.category === cat)
+                .reduce((sum, inv) => {
+                  const sec = selectedHour === null ? (inv.durationSeconds || 0) : getIntervalSecondsInHour(inv, selectedHour);
+                  return sum + sec;
+                }, 0);
               return (
                 <button
                   key={cat}

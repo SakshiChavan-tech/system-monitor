@@ -416,7 +416,7 @@ class AgentApplication {
     }
 
     this.tray = new Tray(icon);
-    const appVer = app ? app.getVersion() : '1.0.10';
+    const appVer = app ? app.getVersion() : '1.0.11';
     this.tray.setToolTip(`Improx Monitoring Agent v${appVer}`);
     this.updateTrayMenu();
 
@@ -444,7 +444,7 @@ class AgentApplication {
       ? '🟡 Away (Break / Idle)'
       : '🟢 Tracking (Active)';
 
-    const appVer = app ? app.getVersion() : '1.0.10';
+    const appVer = app ? app.getVersion() : '1.0.11';
     const contextMenu = Menu.buildFromTemplate([
       { label: `Improx Monitoring v${appVer}`, enabled: false },
       { label: 'Employee: ' + employeeName, enabled: false },
@@ -1157,9 +1157,16 @@ class AgentApplication {
     console.log('🟢 Tracking started for:', this.currentUser?.name, 'on task:', this.currentTask);
 
     this.lastTickTimestamp = Date.now();
-    // 1. Poll Native Tracker every 20 seconds
+    // 1. Poll Native Tracker every 20 seconds (guarded against overlapping slow-network ticks)
+    let isPollingSample = false;
     this.activeWindowTimer = setInterval(async () => {
-      await this.pollAndSyncSample();
+      if (isPollingSample) return;
+      isPollingSample = true;
+      try {
+        await this.pollAndSyncSample();
+      } finally {
+        isPollingSample = false;
+      }
     }, this.sampleDurationSeconds * 1000);
 
     // 2. Screenshot Capture Interval (Every 10 minutes)
@@ -1217,6 +1224,16 @@ class AgentApplication {
     this.stopTracking();
     await this.syncService.logout();
     this.currentUser = null;
+    this.isPaused = false;
+    this.isAutoSleepPaused = false;
+    this.pauseReason = '';
+    this.pauseComment = '';
+    this.currentTask = 'General Work';
+    this.taskCategory = 'WORK';
+    this.lastSample = null;
+    this.totalActiveSeconds = 0;
+    this.totalIdleSeconds = 0;
+    this.weeklyPriorActiveSeconds = 0;
     this.syncService.setToken('');
     this.saveConfig();
     this.updateTrayMenu();

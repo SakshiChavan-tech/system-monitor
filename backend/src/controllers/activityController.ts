@@ -127,7 +127,7 @@ export async function uploadActivityBatch(req: AuthenticatedRequest, res: Respon
           manualPauseSeconds: sanitized.manualPauseSeconds,
           combinedBreakSeconds: sanitized.combinedBreakSeconds,
           totalWorkSeconds: sanitized.totalWorkSeconds,
-          latestVersion: '1.0.10',
+          latestVersion: '1.0.11',
           minRequiredVersion: process.env.MIN_AGENT_VERSION || '1.0.0',
           updateUrl: '/updates/latest.yml'
         });
@@ -225,7 +225,7 @@ export async function uploadActivityBatch(req: AuthenticatedRequest, res: Respon
         where: { userId_date: { userId, date: todayCompany } }
       });
       const sanitizedAtt = todayAtt
-        ? sanitizeAttendanceTimes(todayAtt, now)
+        ? sanitizeAttendanceTimes(todayAtt, now, userShift)
         : { totalActiveSeconds: 0, totalIdleSeconds: 0, manualPauseSeconds: 0, combinedBreakSeconds: 0, totalWorkSeconds: 0 };
 
       return res.status(200).json({
@@ -236,7 +236,7 @@ export async function uploadActivityBatch(req: AuthenticatedRequest, res: Respon
         manualPauseSeconds: sanitizedAtt.manualPauseSeconds,
         combinedBreakSeconds: sanitizedAtt.combinedBreakSeconds,
         totalWorkSeconds: sanitizedAtt.totalWorkSeconds,
-        latestVersion: '1.0.10',
+        latestVersion: '1.0.11',
         minRequiredVersion: process.env.MIN_AGENT_VERSION || '1.0.0',
         updateUrl: '/updates/latest.yml'
       });
@@ -545,7 +545,7 @@ export async function uploadActivityBatch(req: AuthenticatedRequest, res: Respon
       manualPauseSeconds: sanitizedAtt.manualPauseSeconds,
       combinedBreakSeconds: sanitizedAtt.combinedBreakSeconds,
       totalWorkSeconds: sanitizedAtt.totalWorkSeconds,
-      latestVersion: '1.0.10',
+      latestVersion: '1.0.11',
       minRequiredVersion: process.env.MIN_AGENT_VERSION || '1.0.0',
       updateUrl: '/updates/latest.yml'
     });

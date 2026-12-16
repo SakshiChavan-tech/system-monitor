@@ -418,8 +418,10 @@ export async function updateEmployee(req: Request, res: Response) {
 
     if (department) updateData.department = department;
     if (shift) updateData.shift = shift;
+    const shouldRevokeSession = Boolean(password) || isActive === false;
     if (typeof isActive === 'boolean') updateData.isActive = isActive;
     if (password) updateData.password = await bcrypt.hash(password, 10);
+    if (shouldRevokeSession) updateData.tokenVersion = { increment: 1 };
 
     const updated = await prisma.user.update({
       where: { id },
@@ -435,6 +437,10 @@ export async function updateEmployee(req: Request, res: Response) {
         isActive: true
       }
     });
+
+    if (shouldRevokeSession) {
+      socketService.disconnectUserSockets(id);
+    }
 
     return res.status(200).json({ success: true, message: 'Employee details updated successfully!', employee: updated });
   } catch (error: any) {
@@ -459,6 +465,8 @@ export async function deleteEmployee(req: Request, res: Response) {
     if (!user) {
       return res.status(404).json({ success: false, message: 'Employee not found.' });
     }
+
+    socketService.disconnectUserSockets(id);
 
     // 1. Create VPS Archival Backup Directory
     const backupDir = path.join(__dirname, '../../backups/deleted_employees');
@@ -572,11 +580,12 @@ export async function resetEmployeeDay(req: Request, res: Response) {
       });
     } catch (e) {}
 
-    // 5. Reset user status back to OFFLINE
+    // 5. Reset user status back to OFFLINE and clear lastActiveAt so next batch doesn't inject phantom break time
     await prisma.user.update({
       where: { id },
       data: {
         status: 'OFFLINE',
+        lastActiveAt: null,
         pauseReason: null,
         pauseComment: null,
         currentTask: null,
@@ -1456,6 +1465,7 @@ export async function getTimesheets(req: Request, res: Response) {
 
       return {
         id: a.id,
+        userId: a.userId,
         employeeName: a.user.name,
         employeeEmail: a.user.email,
         department: a.user.department,
@@ -1817,6 +1827,9 @@ export async function addOfflineTimeAdmin(req: Request, res: Response) {
 
     const start = new Date(startTime);
     const end = new Date(endTime);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) {
+      return res.status(400).json({ success: false, message: 'End time must be after start time.' });
+    }
     const durationMinutes = Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000));
     const durationSeconds = durationMinutes * 60;
 
@@ -1833,18 +1846,25 @@ export async function addOfflineTimeAdmin(req: Request, res: Response) {
       }
     });
 
-    // Update or create Attendance
+    // Update or create Attendance, expanding clockIn/clockOut bounds so sanitization doesn't clamp added offline time
     const existingAtt = await prisma.attendance.findUnique({
       where: { userId_date: { userId, date } }
     });
 
     if (existingAtt) {
+      const updatedBounds: any = {
+        totalActiveSeconds: { increment: durationSeconds },
+        totalWorkSeconds: { increment: durationSeconds }
+      };
+      if (!existingAtt.clockInAt || start < existingAtt.clockInAt) {
+        updatedBounds.clockInAt = start;
+      }
+      if (existingAtt.clockOutAt && end > existingAtt.clockOutAt) {
+        updatedBounds.clockOutAt = end;
+      }
       await prisma.attendance.update({
         where: { id: existingAtt.id },
-        data: {
-          totalActiveSeconds: { increment: durationSeconds },
-          totalWorkSeconds: { increment: durationSeconds }
-        }
+        data: updatedBounds
       });
     } else {
       await prisma.attendance.create({

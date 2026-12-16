@@ -41,14 +41,17 @@ export const AddOfflineTimeModal: React.FC<AddOfflineTimeModalProps> = ({
       setLoading(true);
       setError(null);
 
-      const startDateTime = `${date}T${startTime}:00.000Z`;
-      const endDateTime = `${date}T${endTime}:00.000Z`;
+      const localStart = new Date(`${date}T${startTime}:00`);
+      const localEnd = new Date(`${date}T${endTime}:00`);
 
-      if (new Date(endDateTime) <= new Date(startDateTime)) {
+      if (isNaN(localStart.getTime()) || isNaN(localEnd.getTime()) || localEnd <= localStart) {
         setError('End time must be after start time');
         setLoading(false);
         return;
       }
+
+      const startDateTime = localStart.toISOString();
+      const endDateTime = localEnd.toISOString();
 
       const endpoint = userId ? '/admin/offline-time' : '/employee/offline-time';
       const payload: any = {
