@@ -41,7 +41,13 @@ const employeeNavigation: NavItem[] = [
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
-  const navigation = user?.role === 'EMPLOYEE' ? employeeNavigation : adminNavigation;
+  const navigation = user?.role === 'EMPLOYEE'
+    ? employeeNavigation
+    : adminNavigation.map((item) =>
+        item.href === '/settings' && user?.role === 'MANAGER'
+          ? { ...item, name: 'Account Security' }
+          : item
+      );
 
   return (
     <aside className="w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 flex flex-col h-screen select-none shrink-0 shadow-sm transition-colors duration-300">

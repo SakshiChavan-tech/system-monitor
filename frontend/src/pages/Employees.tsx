@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Employee, TimelineInterval } from '../types';
 import { AddEmployeeModal } from '../components/AddEmployeeModal';
 import { EditEmployeeModal } from '../components/EditEmployeeModal';
@@ -23,6 +24,8 @@ import {
 } from 'lucide-react';
 
 export const Employees: React.FC = () => {
+  const { user } = useAuth();
+  const isStrictAdmin = user?.role === 'ADMIN';
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>(getStoredEmployeeId());
   const [searchTerm, setSearchTerm] = useState('');
@@ -206,12 +209,14 @@ export const Employees: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-2 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-md shadow-sky-600/20 transition-all"
-          >
-            <UserPlus className="w-4 h-4" /> Add New Employee
-          </button>
+          {isStrictAdmin && (
+            <button
+              onClick={() => setIsAddModalOpen(true)}
+              className="flex items-center gap-2 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-md shadow-sky-600/20 transition-all"
+            >
+              <UserPlus className="w-4 h-4" /> Add New Employee
+            </button>
+          )}
           <button
             onClick={fetchEmployees}
             className="p-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 rounded-xl transition-colors shadow-xs"
@@ -290,29 +295,31 @@ export const Employees: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingEmployee(emp);
-                          setIsEditModalOpen(true);
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-                        title="Edit Employee"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDelete(emp.id, emp.name);
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                        title="Delete Employee"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {isStrictAdmin && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingEmployee(emp);
+                            setIsEditModalOpen(true);
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                          title="Edit Employee"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(emp.id, emp.name);
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                          title="Delete Employee"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -356,14 +363,16 @@ export const Employees: React.FC = () => {
                           title="Selected Date"
                         />
                       </label>
-                      <button
-                        onClick={() => handleResetEmployeeTime(selectedEmployee.id, selectedEmployee.name)}
-                        className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs whitespace-nowrap"
-                        title="Reset time tracking data for this employee for selected date back to 0m"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Reset Today (0m)</span>
-                      </button>
+                      {isStrictAdmin && (
+                        <button
+                          onClick={() => handleResetEmployeeTime(selectedEmployee.id, selectedEmployee.name)}
+                          className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+                          title="Reset time tracking data for this employee for selected date back to 0m"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reset Today (0m)</span>
+                        </button>
+                      )}
                       <span className={`px-3 py-1 rounded-xl text-xs font-extrabold whitespace-nowrap ${
                         selectedEmployee.status === 'ONLINE' || (selectedEmployee.status as string) === 'WORKING'
                           ? 'bg-emerald-100 text-emerald-800'
@@ -456,6 +465,7 @@ export const Employees: React.FC = () => {
                   activityBlocks={activeTimeline?.activityBlocks || []}
                   onRefresh={() => fetchSelectedEmployeeTimeline()}
                   isAdmin={true}
+                  canModifyOfflineTime={isStrictAdmin}
                 />
               </>
             ) : (

@@ -311,7 +311,9 @@ export async function getEmployees(req: Request, res: Response) {
 
 export async function createEmployee(req: Request, res: Response) {
   try {
-    const { name, email, password, department, shift } = req.body;
+    const { name, email, password, department, shift, role } = req.body;
+    const callerRole = (req as any).user?.role;
+    const assignedRole = callerRole === 'ADMIN' && role === 'MANAGER' ? 'MANAGER' : 'EMPLOYEE';
 
     if (!name || !email || !password) {
       return res.status(400).json({ success: false, message: 'Name, email, and password are required.' });
@@ -326,7 +328,7 @@ export async function createEmployee(req: Request, res: Response) {
         return res.status(400).json({ success: false, message: 'This email belongs to the Super Admin. Please enter an employee work email (e.g. employee@improxgroup.com).' });
       }
 
-      // Automatically update & reactivate existing employee account
+      // Automatically update & reactivate existing employee/manager account
       const hashedPassword = await bcrypt.hash(password, 10);
       const updated = await prisma.user.update({
         where: { id: existing.id },
@@ -335,6 +337,7 @@ export async function createEmployee(req: Request, res: Response) {
           password: hashedPassword,
           department: department || 'General',
           shift: shift || '10:00 AM to 7:00 PM',
+          role: assignedRole,
           isActive: true,
           status: 'OFFLINE'
         },
@@ -365,7 +368,7 @@ export async function createEmployee(req: Request, res: Response) {
         password: hashedPassword,
         department: department || 'General',
         shift: shift || '09:00 - 18:00',
-        role: 'EMPLOYEE',
+        role: assignedRole,
         status: 'OFFLINE'
       },
       select: {
@@ -1608,11 +1611,14 @@ export async function exportTimesheetsCSV(req: Request, res: Response) {
 // Change Management — List admin/manager accounts (no sensitive fields)
 export async function getAdminAccounts(req: Request, res: Response) {
   try {
+    const actingUser = (req as any).user;
+    const isManager = actingUser?.role === 'MANAGER';
+
+    // Managers must never see Super Admin / other admin accounts — only their own account
     const accounts = await prisma.user.findMany({
-      where: {
-        role: { in: ['ADMIN', 'MANAGER'] },
-        isActive: true
-      },
+      where: isManager
+        ? { id: actingUser.userId, isActive: true }
+        : { role: { in: ['ADMIN', 'MANAGER'] }, isActive: true },
       select: {
         id: true,
         name: true,

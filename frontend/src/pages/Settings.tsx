@@ -46,6 +46,7 @@ const QUICK_CMDS = [
 // ─── Settings Page ─────────────────────────────────────────────────────────
 export const Settings: React.FC = () => {
   const { user } = useAuth();
+  const isStrictAdmin = user?.role === 'ADMIN';
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -80,16 +81,21 @@ export const Settings: React.FC = () => {
   const fetchSettings = async () => {
     try {
       const [settingsRes, accountsRes] = await Promise.all([
-        api.get('/admin/settings'),
+        isStrictAdmin ? api.get('/admin/settings') : Promise.resolve({ data: { settings: null } }),
         api.get('/admin/change-management/accounts').catch(() => ({ data: { accounts: [] } }))
       ]);
-      setSettings(settingsRes.data.settings);
+      if (settingsRes.data?.settings) {
+        setSettings(settingsRes.data.settings);
+      }
       const accs: AdminAccount[] = accountsRes.data?.accounts || [];
       setAdminAccounts(accs);
       if (accs.length > 0) {
         const selfAcc = accs.find(a => a.id === user?.id) || accs[0];
         setSelectedAdminId(selfAcc.id);
         setAdminEmailInput(selfAcc.email);
+      } else if (user) {
+        setSelectedAdminId(user.id);
+        setAdminEmailInput(user.email || '');
       }
     } catch (err) {
       console.error(err);
@@ -228,7 +234,7 @@ export const Settings: React.FC = () => {
     }
   };
 
-  if (loading || !settings) {
+  if (loading || (isStrictAdmin && !settings)) {
     return (
       <div className="flex items-center justify-center min-h-[40vh]">
         <div className="w-8 h-8 border-4 border-sky-500 border-t-transparent rounded-full animate-spin" />
@@ -243,19 +249,26 @@ export const Settings: React.FC = () => {
       <div>
         <div className="flex items-center gap-2">
           <SettingsIcon className="w-5 h-5 text-sky-600" />
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">System Settings &amp; Policies</h1>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+            {isStrictAdmin ? 'System Settings & Policies' : 'My Account Security'}
+          </h1>
         </div>
-        <p className="text-xs text-slate-500 mt-1 font-medium">Configure global desktop agent behavior, capture intervals, and retention</p>
+        <p className="text-xs text-slate-500 mt-1 font-medium">
+          {isStrictAdmin
+            ? 'Configure global desktop agent behavior, capture intervals, and retention'
+            : 'Update your Manager login email and password'}
+        </p>
       </div>
 
-      {successMsg && (
+      {isStrictAdmin && successMsg && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-xs text-emerald-800 font-bold">
           <CheckCircle2 className="w-4 h-4" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* ── System Settings Form ── */}
+      {/* ── System Settings Form (Super Admin Only) ── */}
+      {isStrictAdmin && settings && (
       <form onSubmit={handleSave} className="space-y-6">
         <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-xs">
           <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">Desktop Agent Tracking Engine</h3>
@@ -325,13 +338,16 @@ export const Settings: React.FC = () => {
           </button>
         </div>
       </form>
+      )}
 
-      {/* ── Admin & Super Admin Security (Change Password) ── */}
+      {/* ── Account Security (Super Admin sees dropdown; Manager sees own account only) ── */}
       <form onSubmit={handleSaveCredentials} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-sky-600" />
-            <h3 className="text-sm font-bold text-slate-900">Admin &amp; Super Admin Security</h3>
+            <h3 className="text-sm font-bold text-slate-900">
+              {isStrictAdmin ? 'Admin & Manager Security' : 'Manager Account Security'}
+            </h3>
           </div>
           <span className="text-[11px] font-semibold text-slate-400">Change password or login email</span>
         </div>
@@ -351,25 +367,35 @@ export const Settings: React.FC = () => {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Admin Account</label>
-            <select
-              value={selectedAdminId}
-              onChange={(e) => handleAdminAccountChange(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500 focus:bg-white cursor-pointer"
-            >
-              {adminAccounts.length === 0 ? (
-                <option value={user?.id || ''}>{user?.name || 'Current Admin'} ({user?.email || ''})</option>
-              ) : (
-                adminAccounts.map(acc => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} — {acc.email} ({acc.role})
-                  </option>
-                ))
-              )}
-            </select>
-            <p className="text-[11px] text-slate-400 mt-1 font-medium">Choose System Admin or Super Admin account to update.</p>
-          </div>
+          {isStrictAdmin ? (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Account</label>
+              <select
+                value={selectedAdminId}
+                onChange={(e) => handleAdminAccountChange(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500 focus:bg-white cursor-pointer"
+              >
+                {adminAccounts.length === 0 ? (
+                  <option value={user?.id || ''}>{user?.name || 'Current Admin'} ({user?.email || ''})</option>
+                ) : (
+                  adminAccounts.map(acc => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} — {acc.email} ({acc.role})
+                    </option>
+                  ))
+                )}
+              </select>
+              <p className="text-[11px] text-slate-400 mt-1 font-medium">Choose Super Admin or Manager account to update.</p>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Account Profile</label>
+              <div className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-700">
+                {user?.name || 'Manager'} ({user?.role || 'MANAGER'})
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1 font-medium">You can update only your own login credentials.</p>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">Account Login Email</label>
@@ -453,7 +479,8 @@ export const Settings: React.FC = () => {
         </div>
       </form>
 
-      {/* ── VPS Console ── */}
+      {/* ── VPS Console (Super Admin Only) ── */}
+      {isStrictAdmin && (
       <div className="rounded-2xl overflow-hidden border border-slate-700 shadow-xl">
 
         {/* Title bar */}
@@ -535,6 +562,7 @@ export const Settings: React.FC = () => {
           </button>
         </div>
       </div>
+      )}
 
     </div>
   );
