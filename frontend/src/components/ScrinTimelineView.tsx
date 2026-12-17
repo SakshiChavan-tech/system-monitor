@@ -38,6 +38,7 @@ interface ActivityTimelineViewProps {
   activityBlocks?: any[];
   onRefresh?: () => void;
   isAdmin?: boolean;
+  canModifyOfflineTime?: boolean;
 }
 
 const categoryColors: Record<ActivityCategory, { bg: string; text: string; border: string; label: string }> = {
@@ -110,7 +111,8 @@ export const ActivityTimelineView: React.FC<ActivityTimelineViewProps> = ({
   intervals = [],
   activityBlocks = [],
   onRefresh,
-  isAdmin = false
+  isAdmin = false,
+  canModifyOfflineTime = true
 }) => {
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
   const [hoveredHour, setHoveredHour] = useState<number | null>(null);
@@ -338,12 +340,14 @@ export const ActivityTimelineView: React.FC<ActivityTimelineViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setIsAddOfflineOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl shadow-sm shadow-emerald-600/20 transition-all whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" /> Add offline time
-          </button>
+          {canModifyOfflineTime && (
+            <button
+              onClick={() => setIsAddOfflineOpen(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl shadow-sm shadow-emerald-600/20 transition-all whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" /> Add offline time
+            </button>
+          )}
 
           <button
             onClick={() => setIsHistoryOpen(true)}

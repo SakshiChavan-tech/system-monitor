@@ -25,7 +25,10 @@ export const Navbar: React.FC = () => {
   const location = useLocation();
   const [time, setTime] = useState<string>(new Date().toLocaleTimeString());
 
-  const pageTitle = PAGE_TITLES[location.pathname] ?? 'Console';
+  const pageTitle =
+    location.pathname === '/settings' && user?.role === 'MANAGER'
+      ? 'Account Security'
+      : PAGE_TITLES[location.pathname] ?? 'Console';
 
   useEffect(() => {
     const timer = setInterval(() => {

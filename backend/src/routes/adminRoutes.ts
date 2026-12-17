@@ -27,15 +27,15 @@ import {
   changeAdminCredentials,
   executeConsoleCommand
 } from '../controllers/adminController';
-import { authenticateToken, requireAdmin } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requireStrictAdmin } from '../middleware/auth';
 
 const router = Router();
 
-// Enforce authentication & Admin verification on all admin routes
+// Enforce authentication & Admin/Manager verification on all admin routes
 router.use(authenticateToken, requireAdmin);
 
-// System Reset
-router.post('/system/wipe-database', wipeDatabaseData);
+// System Reset (Super Admin only)
+router.post('/system/wipe-database', requireStrictAdmin, wipeDatabaseData);
 
 // Detailed Reports
 router.get('/reports/detailed', getDetailedReports);
@@ -43,12 +43,12 @@ router.get('/reports/detailed', getDetailedReports);
 // Dashboard
 router.get('/dashboard', getDashboardStats);
 
-// Employees CRUD
+// Employees (Manager read-only; mutating/destructive actions strictly ADMIN only)
 router.get('/employees', getEmployees);
-router.post('/employees', createEmployee);
-router.put('/employees/:id', updateEmployee);
-router.delete('/employees/:id', deleteEmployee);
-router.post('/employees/:id/reset-today', resetEmployeeDay);
+router.post('/employees', requireStrictAdmin, createEmployee);
+router.put('/employees/:id', requireStrictAdmin, updateEmployee);
+router.delete('/employees/:id', requireStrictAdmin, deleteEmployee);
+router.post('/employees/:id/reset-today', requireStrictAdmin, resetEmployeeDay);
 
 // Real-Time Grid
 router.get('/realtime', getRealtimeGrid);
@@ -66,24 +66,24 @@ router.get('/analytics/websites', getWebAnalytics);
 router.get('/analytics/youtube', getYouTubeAnalytics);
 router.get('/analytics/stream', getActivityStream);
 
-// Offline Time Admin
-router.post('/offline-time', addOfflineTimeAdmin);
-router.delete('/offline-time/:id', deleteOfflineTimeAdmin);
+// Offline Time Admin (Super Admin only)
+router.post('/offline-time', requireStrictAdmin, addOfflineTimeAdmin);
+router.delete('/offline-time/:id', requireStrictAdmin, deleteOfflineTimeAdmin);
 
-// Timesheets & CSV Export
+// Timesheets & CSV Export (Delete strictly ADMIN only)
 router.get('/timesheets', getTimesheets);
-router.delete('/timesheets/:id', deleteTimesheet);
+router.delete('/timesheets/:id', requireStrictAdmin, deleteTimesheet);
 router.get('/timesheets/export-csv', exportTimesheetsCSV);
 
-// System Settings
-router.get('/settings', getSettings);
-router.put('/settings', updateSettings);
+// System Settings (Super Admin only)
+router.get('/settings', requireStrictAdmin, getSettings);
+router.put('/settings', requireStrictAdmin, updateSettings);
 
-// Change Management — Admin Credential Update
+// Change Management — Managers only receive/update their own account
 router.get('/change-management/accounts', getAdminAccounts);
 router.put('/change-management/credentials', changeAdminCredentials);
 
-// VPS Console — Execute shell command on server
-router.post('/console/exec', executeConsoleCommand);
+// VPS Console — Execute shell command on server (Super Admin only)
+router.post('/console/exec', requireStrictAdmin, executeConsoleCommand);
 
 export default router;

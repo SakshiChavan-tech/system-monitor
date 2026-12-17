@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Employee, TimelineInterval } from '../types';
 import { ActivityTimelineView } from '../components/ScrinTimelineView';
 import { formatHoursToTime, getTodayLocalDateString } from '../utils/format';
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 
 export const Timeline: React.FC = () => {
+  const { user } = useAuth();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>(getStoredEmployeeId());
   const [selectedDate, setSelectedDate] = useState<string>(getTodayLocalDateString());
@@ -242,6 +244,7 @@ export const Timeline: React.FC = () => {
             activityBlocks={activeTimeline.activityBlocks || []}
             onRefresh={() => fetchTimeline()}
             isAdmin={true}
+            canModifyOfflineTime={user?.role === 'ADMIN'}
           />
         </>
       )}

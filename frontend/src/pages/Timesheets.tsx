@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { api, API_BASE_URL } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { TimesheetRecord } from '../types';
 import { formatHoursToTime, getTodayLocalDateString } from '../utils/format';
 import { downloadAuthenticatedFile } from '../utils/download';
 import { CalendarCheck, Download, RefreshCw, Trash2, Camera, ChevronDown, ChevronUp, Clock, UserCheck } from 'lucide-react';
 
 export const Timesheets: React.FC = () => {
+  const { user } = useAuth();
+  const isStrictAdmin = user?.role === 'ADMIN';
   const [timesheets, setTimesheets] = useState<TimesheetRecord[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>(getTodayLocalDateString());
   const [searchTerm, setSearchTerm] = useState('');
@@ -217,13 +220,15 @@ export const Timesheets: React.FC = () => {
                               {isExpanded ? <ChevronUp className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
                             </button>
 
-                            <button
-                              onClick={() => handleDeleteTimesheet(t.id, t.employeeName)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0"
-                              title="Delete Timesheet Entry"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {isStrictAdmin && (
+                              <button
+                                onClick={() => handleDeleteTimesheet(t.id, t.employeeName)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0"
+                                title="Delete Timesheet Entry"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

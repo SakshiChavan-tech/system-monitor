@@ -14,6 +14,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({ isOpen, onCl
   const [password, setPassword] = useState('');
   const [department, setDepartment] = useState('Engineering');
   const [shift, setShift] = useState('10:00 AM to 7:00 PM');
+  const [role, setRole] = useState<'EMPLOYEE' | 'MANAGER'>('EMPLOYEE');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,11 +31,13 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({ isOpen, onCl
         email,
         password,
         department,
-        shift
+        shift,
+        role
       });
       setName('');
       setEmail('');
       setPassword('');
+      setRole('EMPLOYEE');
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -143,6 +146,18 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({ isOpen, onCl
                 <option value="6:30 PM to 3:30 AM">🌙 6:30 PM to 3:30 AM (Night)</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Account Role</label>
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value as 'EMPLOYEE' | 'MANAGER')}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-sky-500 focus:bg-white"
+            >
+              <option value="EMPLOYEE">Employee (Tracked via Desktop App &amp; Personal Portal)</option>
+              <option value="MANAGER">Manager (View &amp; Export Oversight Only)</option>
+            </select>
           </div>
 
           <div className="pt-3 border-t border-slate-100 flex justify-end gap-2.5">
